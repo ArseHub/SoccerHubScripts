@@ -1,0 +1,499 @@
+-- SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+-- VARIABLES
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local Camera = Workspace.CurrentCamera
+
+-- LOAD RAYFIELD
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "SoccerHub",  -- THIS IS THE NAME THAT APPEARS AT THE TOP
+    LoadingTitle = "SoccerHub",  -- LOADING WINDOW TITLE
+    LoadingSubtitle = "Loading cheat...",  -- LOADING SUBTITLE
+    ConfigurationSaving = { Enabled = false },
+    KeySystem = false,
+})
+
+-- TABS
+local CombatTab = Window:CreateTab("Combat", 4483362458)
+local VisualTab = Window:CreateTab("Visuals", 4483362458)
+local MovementTab = Window:CreateTab("Movement", 4483362458)
+
+-- STATES
+local AimbotEnabled = false
+local ESPEnabled = false
+local SpeedEnabled = false
+local FlyEnabled = false
+local JumpPowerEnabled = false
+local AutoShootEnabled = false
+local TeamCheckEnabled = true
+
+-- DEFAULT VALUES
+local SpeedValue = 50
+local JumpPowerValue = 100
+local FlySpeedValue = 50
+
+-- AIMBOT SETTINGS
+local AimSmoothness = 0.2
+local CurrentTarget = nil
+local LastAimPosition = nil
+
+-- AIMBOT TOGGLE
+CombatTab:CreateToggle({
+    Name = "Aimbot ON/OFF",
+    CurrentValue = false,
+    Callback = function(Value)
+        AimbotEnabled = Value
+        if not Value then
+            CurrentTarget = nil
+            LastAimPosition = nil
+        end
+    end
+})
+
+-- TEAM CHECK TOGGLE
+CombatTab:CreateToggle({
+    Name = "Ignore Teammates",
+    CurrentValue = true,
+    Callback = function(Value)
+        TeamCheckEnabled = Value
+        CurrentTarget = nil
+        LastAimPosition = nil
+    end
+})
+
+-- AUTO SHOOT
+CombatTab:CreateToggle({
+    Name = "Auto Shoot",
+    CurrentValue = false,
+    Callback = function(Value)
+        AutoShootEnabled = Value
+    end
+})
+
+-- ESP
+VisualTab:CreateToggle({
+    Name = "ESP",
+    CurrentValue = false,
+    Callback = function(Value)
+        ESPEnabled = Value
+    end
+})
+
+-- SPEED
+MovementTab:CreateToggle({
+    Name = "Speed Hack",
+    CurrentValue = false,
+    Callback = function(Value)
+        SpeedEnabled = Value
+    end
+})
+
+MovementTab:CreateSlider({
+    Name = "Speed Value",
+    Range = {16, 100},
+    Increment = 1,
+    Suffix = "studs",
+    CurrentValue = 50,
+    Callback = function(Value)
+        SpeedValue = Value
+    end
+})
+
+-- JUMP POWER
+MovementTab:CreateToggle({
+    Name = "Jump Power",
+    CurrentValue = false,
+    Callback = function(Value)
+        JumpPowerEnabled = Value
+    end
+})
+
+MovementTab:CreateSlider({
+    Name = "Jump Power Value",
+    Range = {50, 200},
+    Increment = 5,
+    Suffix = "power",
+    CurrentValue = 100,
+    Callback = function(Value)
+        JumpPowerValue = Value
+    end
+})
+
+-- FLY
+MovementTab:CreateToggle({
+    Name = "Fly (Press F)",
+    CurrentValue = false,
+    Callback = function(Value)
+        FlyEnabled = Value
+    end
+})
+
+MovementTab:CreateSlider({
+    Name = "Fly Speed",
+    Range = {20, 200},
+    Increment = 5,
+    Suffix = "speed",
+    CurrentValue = 50,
+    Callback = function(Value)
+        FlySpeedValue = Value
+    end
+})
+
+-- GET CLOSEST PLAYER WITH TEAM CHECK
+local function GetClosestPlayer()
+    local closestDistance = math.huge
+    local closestPlayer = nil
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            
+            -- TEAM CHECK LOGIC
+            local shouldTarget = true
+            
+            if TeamCheckEnabled then
+                if LocalPlayer.Team and player.Team then
+                    if LocalPlayer.Team == player.Team then
+                        shouldTarget = false
+                    end
+                end
+            end
+            
+            if shouldTarget then
+                local distance = (Camera.CFrame.Position - player.Character.HumanoidRootPart.Position).Magnitude
+                
+                if distance < closestDistance then
+                    closestDistance = distance
+                    closestPlayer = player
+                end
+            end
+        end
+    end
+    
+    return closestPlayer
+end
+
+-- SMOOTH AIM FUNCTION
+local function SmoothAim(targetPosition)
+    if not targetPosition then return end
+    
+    if not LastAimPosition then
+        LastAimPosition = targetPosition
+    end
+    
+    local smoothedPosition = LastAimPosition:Lerp(targetPosition, AimSmoothness)
+    LastAimPosition = smoothedPosition
+    
+    Camera.CFrame = CFrame.new(Camera.CFrame.Position, smoothedPosition)
+end
+
+-- UPDATE TARGET FUNCTION
+local function UpdateAimbotTarget()
+    if not AimbotEnabled then 
+        CurrentTarget = nil
+        return 
+    end
+    
+    local closestPlayer = GetClosestPlayer()
+    
+    if not closestPlayer then
+        CurrentTarget = nil
+        LastAimPosition = nil
+        return
+    end
+    
+    if CurrentTarget ~= closestPlayer then
+        CurrentTarget = closestPlayer
+        LastAimPosition = Camera.CFrame.Position + Camera.CFrame.LookVector * 100
+    end
+    
+    return closestPlayer
+end
+
+-- AIMBOT FUNCTION
+local function AimAtPlayer()
+    local target = UpdateAimbotTarget()
+    if not target or not target.Character then return end
+    
+    local targetPart = target.Character:FindFirstChild("Head") or target.Character:FindFirstChild("HumanoidRootPart")
+    if not targetPart then return end
+    
+    local targetPosition = targetPart.Position
+    SmoothAim(targetPosition)
+end
+
+-- AUTO SHOOT FUNCTION
+local function AutoShoot()
+    if not AutoShootEnabled or not CurrentTarget then return end
+    
+    local Character = LocalPlayer.Character
+    if not Character then return end
+    
+    local Tool = Character:FindFirstChildOfClass("Tool")
+    if Tool then
+        Tool:Activate()
+    end
+end
+
+-- ESP USING DRAWING
+local ESPDrawings = {}
+
+local function CreateESP(player)
+    local drawings = {}
+    
+    drawings.Box = Drawing.new("Square")
+    drawings.Box.Thickness = 2
+    drawings.Box.Filled = false
+    drawings.Box.Color = Color3.new(1, 0, 0)
+    drawings.Box.Visible = false
+    
+    drawings.Name = Drawing.new("Text")
+    drawings.Name.Text = player.Name
+    drawings.Name.Size = 13
+    drawings.Name.Center = true
+    drawings.Name.Outline = true
+    drawings.Name.Color = Color3.new(1, 1, 1)
+    drawings.Name.Visible = false
+    
+    drawings.Distance = Drawing.new("Text")
+    drawings.Distance.Size = 12
+    drawings.Distance.Center = true
+    drawings.Distance.Outline = true
+    drawings.Distance.Color = Color3.new(1, 1, 1)
+    drawings.Distance.Visible = false
+    
+    ESPDrawings[player] = drawings
+end
+
+local function RemoveESP(player)
+    if ESPDrawings[player] then
+        for _, drawing in pairs(ESPDrawings[player]) do
+            if drawing then drawing:Remove() end
+        end
+        ESPDrawings[player] = nil
+    end
+end
+
+local function UpdateESP()
+    if not ESPEnabled then
+        for player, drawings in pairs(ESPDrawings) do
+            if drawings.Box then drawings.Box.Visible = false end
+            if drawings.Name then drawings.Name.Visible = false end
+            if drawings.Distance then drawings.Distance.Visible = false end
+        end
+        return
+    end
+    
+    for player, drawings in pairs(ESPDrawings) do
+        if player == LocalPlayer then continue end
+        
+        local character = player.Character
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            local hrp = character.HumanoidRootPart
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            
+            if hrp and humanoid and humanoid.Health > 0 then
+                local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+                
+                if onScreen then
+                    local isEnemy = true
+                    if LocalPlayer.Team and player.Team then
+                        if LocalPlayer.Team == player.Team then
+                            isEnemy = false
+                        end
+                    end
+                    
+                    local distance = (Camera.CFrame.Position - hrp.Position).Magnitude
+                    local scale = math.clamp(1000 / distance, 1, 10)
+                    
+                    drawings.Box.Size = Vector2.new(20 * scale, 30 * scale)
+                    drawings.Box.Position = Vector2.new(pos.X - (20 * scale) / 2, pos.Y - (30 * scale) / 2)
+                    
+                    if isEnemy then
+                        drawings.Box.Color = Color3.new(1, 0, 0)
+                        drawings.Name.Color = Color3.new(1, 0.5, 0.5)
+                        drawings.Distance.Color = Color3.new(1, 0.5, 0.5)
+                    else
+                        drawings.Box.Color = Color3.new(0, 0, 1)
+                        drawings.Name.Color = Color3.new(0.5, 0.5, 1)
+                        drawings.Distance.Color = Color3.new(0.5, 0.5, 1)
+                    end
+                    
+                    drawings.Box.Visible = true
+                    
+                    drawings.Name.Position = Vector2.new(pos.X, pos.Y - (30 * scale) / 2 - 15)
+                    drawings.Name.Text = player.Name
+                    drawings.Name.Visible = true
+                    
+                    drawings.Distance.Position = Vector2.new(pos.X, pos.Y + (30 * scale) / 2 + 10)
+                    drawings.Distance.Text = tostring(math.floor(distance)) .. "m"
+                    drawings.Distance.Visible = true
+                else
+                    drawings.Box.Visible = false
+                    drawings.Name.Visible = false
+                    drawings.Distance.Visible = false
+                end
+            else
+                drawings.Box.Visible = false
+                drawings.Name.Visible = false
+                drawings.Distance.Visible = false
+            end
+        else
+            drawings.Box.Visible = false
+            drawings.Name.Visible = false
+            drawings.Distance.Visible = false
+        end
+    end
+end
+
+-- FLY SYSTEM
+local FlyBodyVelocity = nil
+local FlyBodyGyro = nil
+
+local function ToggleFly()
+    local Character = LocalPlayer.Character
+    if not Character then return end
+    
+    local HumanoidRootPart = Character:FindFirstChild("HumanoidRootPart")
+    if not HumanoidRootPart then return end
+    
+    if FlyEnabled then
+        FlyBodyVelocity = Instance.new("BodyVelocity")
+        FlyBodyVelocity.MaxForce = Vector3.new(100000, 100000, 100000)
+        FlyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+        FlyBodyVelocity.Parent = HumanoidRootPart
+        
+        FlyBodyGyro = Instance.new("BodyGyro")
+        FlyBodyGyro.MaxTorque = Vector3.new(100000, 100000, 100000)
+        FlyBodyGyro.CFrame = HumanoidRootPart.CFrame
+        FlyBodyGyro.Parent = HumanoidRootPart
+    else
+        if FlyBodyVelocity then FlyBodyVelocity:Destroy() end
+        if FlyBodyGyro then FlyBodyGyro:Destroy() end
+    end
+end
+
+-- MAIN LOOP
+RunService.RenderStepped:Connect(function()
+    -- AIMBOT
+    if AimbotEnabled then
+        AimAtPlayer()
+    else
+        CurrentTarget = nil
+        LastAimPosition = nil
+    end
+    
+    -- AUTO SHOOT
+    if AutoShootEnabled and CurrentTarget then
+        AutoShoot()
+    end
+    
+    -- SPEED
+    local Character = LocalPlayer.Character
+    if Character and Character:FindFirstChild("Humanoid") then
+        local Humanoid = Character.Humanoid
+        
+        if SpeedEnabled then
+            Humanoid.WalkSpeed = SpeedValue
+        else
+            Humanoid.WalkSpeed = 16
+        end
+        
+        if JumpPowerEnabled then
+            Humanoid.JumpPower = JumpPowerValue
+        else
+            Humanoid.JumpPower = 50
+        end
+    end
+    
+    -- FLY
+    if FlyEnabled then
+        if not FlyBodyVelocity or not FlyBodyVelocity.Parent then
+            ToggleFly()
+        end
+        
+        if FlyBodyVelocity and FlyBodyGyro then
+            local Character = LocalPlayer.Character
+            if Character and Character:FindFirstChild("HumanoidRootPart") then
+                local MoveDirection = Vector3.new(0, 0, 0)
+                
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+                    MoveDirection = MoveDirection + Camera.CFrame.LookVector
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+                    MoveDirection = MoveDirection - Camera.CFrame.LookVector
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+                    MoveDirection = MoveDirection - Camera.CFrame.RightVector
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+                    MoveDirection = MoveDirection + Camera.CFrame.RightVector
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                    MoveDirection = MoveDirection + Vector3.new(0, 1, 0)
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                    MoveDirection = MoveDirection - Vector3.new(0, 1, 0)
+                end
+                
+                if MoveDirection.Magnitude > 0 then
+                    FlyBodyVelocity.Velocity = MoveDirection.Unit * FlySpeedValue
+                else
+                    FlyBodyVelocity.Velocity = Vector3.new(0, 0, 0)
+                end
+                
+                FlyBodyGyro.CFrame = Camera.CFrame
+            end
+        end
+    else
+        if FlyBodyVelocity or FlyBodyGyro then
+            ToggleFly()
+        end
+    end
+    
+    -- UPDATE ESP
+    UpdateESP()
+end)
+
+-- FLY TOGGLE WITH F KEY
+UserInputService.InputBegan:Connect(function(input)
+    if input.KeyCode == Enum.KeyCode.F then
+        FlyEnabled = not FlyEnabled
+        ToggleFly()
+    end
+end)
+
+-- INITIALIZE ESP
+for _, player in pairs(Players:GetPlayers()) do
+    if player ~= LocalPlayer then
+        CreateESP(player)
+    end
+end
+
+-- UPDATE ESP WHEN PLAYERS CHANGE
+Players.PlayerAdded:Connect(function(player)
+    wait(0.1)
+    CreateESP(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    RemoveESP(player)
+end)
+
+-- NOTIFICATION
+Rayfield:Notify({
+    Title = "SoccerHub Loaded",
+    Content = "Aimbot: Toggle ON/OFF\nFly: Press F to toggle\nIgnore Teammates: ON for enemies only",
+    Duration = 6,
+    Image = 4483362458,
+})
+
+print("SoccerHub Loaded!")
+print("Window name: SoccerHub")
+print("All features working!")
